@@ -280,6 +280,32 @@ it('tags the dispatched run on the export', function (): void {
     exportBufferOf($helper)->delete();
 });
 
+it('skips a queued resume when the export is already completed', function (): void {
+    $jobTrack = JobTrack::factory()->export()->create(['state' => Export::STATE_PROCESSING]);
+
+    $batches = JobTrackBatch::factory()->count(2)->create(['job_track_id' => $jobTrack->id, 'state' => Export::STATE_PENDING]);
+
+    $firstRun = freshExportHelper($jobTrack);
+    $firstRun->start();
+
+    $buffer = exportBufferOf($firstRun);
+
+    $batches->each(fn (JobTrackBatch $batch): bool => $batch->forceFill(['state' => Export::STATE_PROCESSED])->save());
+
+    $firstRun->pause();
+    $firstRun->resume();
+
+    (new Completed($jobTrack->fresh(), $jobTrack->id, $buffer))->handle();
+
+    expect($jobTrack->fresh()->state)->toBe(Export::STATE_COMPLETED);
+
+    (new ResumeExport($jobTrack->fresh()))->handle(freshExportHelper($jobTrack->fresh()));
+
+    expect($jobTrack->fresh()->state)->toBe(Export::STATE_COMPLETED)
+        ->and($batches->pluck('state')->unique()->all())->toBe([Export::STATE_PROCESSED])
+        ->and(JSONFileBuffer::reopen($jobTrack->fresh()))->toBeNull();
+});
+
 it('waits for batches still running before completing the export', function (): void {
     $jobTrack = JobTrack::factory()->export()->create([
         'state' => Export::STATE_PROCESSING,

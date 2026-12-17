@@ -25,7 +25,7 @@ class ResumeExport implements ShouldQueue
         $exportHelper->setExport($this->export)
             ->setLogger(JobLogger::make($this->export->id));
 
-        if ($exportHelper->shouldStop()) {
+        if ($exportHelper->shouldStop() || $this->export->state === ExportHelper::STATE_COMPLETED) {
             return;
         }
 
